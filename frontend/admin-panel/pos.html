@@ -348,10 +348,23 @@
       #receipt hr { border: none; border-top: 1px dashed #000; margin: 6px 0; }
     }
 
+    /* Планшет: меню слева, чек справа — кассир видит чек, не прокручивая */
     @media (max-width: 1100px) {
+      .pos-layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; }
+      .pos-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    }
+    /* Телефон: чек под меню, а внизу экрана — плашка с суммой и переходом к чеку */
+    @media (max-width: 700px) {
       .pos-layout { grid-template-columns: 1fr; }
       .cart { position: static; max-height: none; }
+      .pos-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .cart-bar.show { display: flex; }
+      main.content { padding-bottom: 96px !important; }
     }
+    .cart-bar { display: none; position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50;
+      align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 0; border-radius: 14px;
+      background: var(--color-primary); color: #fff; font: inherit; font-weight: 700; font-size: 16px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.18); cursor: pointer; }
   </style>
   <!-- Общий каркас админки: подключается последним, чтобы выровнять страничные стили -->
   <link rel="stylesheet" href="/css/admin-shell.css">
@@ -584,6 +597,7 @@ AUTH.requireAuth();
         <button type="button" class="cart-clear" id="cartClear">Очистить чек</button>
       </aside>
     </div>
+    <button type="button" class="cart-bar" id="cartBar" aria-label="Перейти к чеку"><span id="cartBarCount"></span><span id="cartBarTotal"></span></button>
   </main>
 </div>
 
@@ -746,6 +760,9 @@ const POS = {
         b.classList.add('active');
         this.orderType = b.dataset.type;
       });
+    });
+    document.getElementById('cartBar').addEventListener('click', () => {
+      document.querySelector('.cart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     document.getElementById('cartClear').addEventListener('click', () => {
       // confirm() заблокирован во встроенном браузере VS Code — подтверждение вторым нажатием
@@ -919,6 +936,11 @@ const POS = {
       }));
     }
     document.getElementById('cartTotal').textContent = this.money(this.total());
+    // Плашка чека для телефона: сколько позиций и на какую сумму
+    const qty = this.cart.reduce((n, l) => n + l.qty, 0);
+    document.getElementById('cartBar').classList.toggle('show', qty > 0);
+    document.getElementById('cartBarCount').textContent = 'Чек · ' + qty + ' поз.';
+    document.getElementById('cartBarTotal').textContent = this.money(this.total()) + ' ↓';
     const empty = this.cart.length === 0;
     document.getElementById('payCash').disabled = empty;
     document.getElementById('payCard').disabled = empty;
