@@ -7,9 +7,15 @@ import crypto from 'crypto';
 import { MenuService } from '../services/menu.service';
 import { authenticateUser, optionalAuth, requireRole } from '../middleware/auth.middleware';
 import { config } from '../config';
+import { isUuid, uuidParam } from '../middleware/uuid-param';
 
 const router = Router();
 const menuService = new MenuService(config.database.url);
+
+// Все id в путях этого роутера — uuid: кривой id отбиваем 400 до запроса в БД
+router.param('restaurantId', uuidParam);
+router.param('id', uuidParam);
+router.param('itemId', uuidParam);
 
 const categorySchema = Joi.object({
   name: Joi.string().min(1).max(100).required(),
@@ -192,6 +198,10 @@ router.delete('/menu-categories/:id', authenticateUser, requireRole('admin', 'ow
 
 router.get('/:restaurantId/menu-items', async (req: Request, res: Response) => {
   try {
+    const categoryId = req.query.categoryId;
+    if (categoryId !== undefined && categoryId !== '' && !isUuid(categoryId)) {
+      return res.status(400).json({ error: 'Некорректный categoryId: ожидается UUID' });
+    }
     const items = await menuService.getItems(
       req.params.restaurantId,
       req.query.categoryId as string
