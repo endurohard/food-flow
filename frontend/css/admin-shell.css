@@ -237,7 +237,8 @@ html body .main-wrapper select:focus-visible {
   /* Касса и ещё 3 страницы не прятали меню на телефоне — оно занимало
      две трети экрана поверх кассы */
   html body .sidebar { transform: translateX(-100%) !important; }
-  html body .sidebar.mobile-open { transform: none !important; }
+  html body .sidebar.mobile-open,
+  html body .sidebar.open { transform: none !important; } /* «Панель» (dashboard) открывает меню классом open */
   html body .main-wrapper { margin-left: 0 !important; }
   html body .topbar-hamburger { display: flex !important; align-items: center; justify-content: center; }
   html body .sidebar-overlay.open { display: block !important; }
