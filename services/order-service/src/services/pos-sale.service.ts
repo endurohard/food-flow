@@ -226,6 +226,7 @@ export class PosSaleService {
             AND mi.restaurant_id = $2
             AND mi.enterprise_id = $3
             AND mi.is_available = true
+            AND mi.deleted_at IS NULL
             AND (mi.stopped_at IS NULL OR (mi.stop_until IS NOT NULL AND mi.stop_until < NOW()))`,
         [itemIds, data.restaurantId, enterpriseId]
       );

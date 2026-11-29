@@ -39,13 +39,14 @@ export const menuItemSchema = Joi.object({
   isVegetarian: Joi.boolean().optional(),
   isVegan: Joi.boolean().optional(),
   isGlutenFree: Joi.boolean().optional(),
-  calories: Joi.number().integer().min(0).optional(),
-  preparationTime: Joi.number().integer().min(1).optional(),
+  // Пустые числовые поля формы приходят null (parseInt('') || null) — это «не задано»
+  calories: Joi.number().integer().min(0).allow(null).optional(),
+  preparationTime: Joi.number().integer().min(1).allow(null).optional(),
   sku: Joi.string().max(50).optional(),
   costPrice: Joi.number().min(0).optional(),
   taxRate: Joi.number().min(0).max(100).optional(),
   unit: Joi.string().valid('кг', 'г', 'л', 'мл', 'шт', 'упак', 'порц').optional(),
-  weightGrams: Joi.number().integer().min(0).optional(),
+  weightGrams: Joi.number().integer().min(0).allow(null).optional(),
   loyaltyDiscountAllowed: Joi.boolean().optional(),
   promoDiscountAllowed: Joi.boolean().optional(),
   noDiscount: Joi.boolean().optional()
@@ -220,6 +221,11 @@ router.post('/:restaurantId/menu-items', authenticateUser, requireRole('admin', 
     const { error, value } = menuItemSchema.validate(req.body);
     if (error) {
       return res.status(400).json({ error: 'Validation error', message: error.details[0].message });
+    }
+    if (req.userRole !== 'super_admin') {
+      if (!req.enterpriseId || !(await menuService.restaurantBelongs(req.params.restaurantId, req.enterpriseId))) {
+        return res.status(403).json({ error: 'Forbidden', message: 'Точка не принадлежит вашему предприятию' });
+      }
     }
     const item = await menuService.createItem(req.params.restaurantId, value, req.enterpriseId);
     return res.status(201).json({ item });

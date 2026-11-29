@@ -167,6 +167,8 @@ describe('PosSaleService — атомарная продажа', () => {
     expect(sql).toMatch(/mi\.restaurant_id = \$2/);
     expect(sql).toMatch(/mi\.enterprise_id = \$3/);
     expect(sql).toMatch(/mi\.is_available = true/);
+    // удалённое блюдо (deleted_at) продать нельзя
+    expect(sql).toMatch(/mi\.deleted_at IS NULL/);
     expect(sql).toMatch(/stop_until < NOW\(\)/);
     expect(sql).toMatch(/INSERT INTO payments/);
     expect(sql).toMatch(/INSERT INTO cash_operations/);

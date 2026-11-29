@@ -131,7 +131,7 @@ export class MenuService {
     let query = `SELECT mi.*, mc.name as category_name
        FROM menu_items mi
        LEFT JOIN menu_categories mc ON mc.id = mi.category_id
-       WHERE mi.restaurant_id = $1`;
+       WHERE mi.restaurant_id = $1 AND mi.deleted_at IS NULL`;
     const values: any[] = [restaurantId];
 
     if (categoryId) {
@@ -149,10 +149,16 @@ export class MenuService {
       `SELECT mi.*, mc.name as category_name
        FROM menu_items mi
        LEFT JOIN menu_categories mc ON mc.id = mi.category_id
-       WHERE mi.id = $1`,
+       WHERE mi.id = $1 AND mi.deleted_at IS NULL`,
       [itemId]
     );
     return result.rows[0] || null;
+  }
+
+  /** Точка принадлежит предприятию — иначе блюдо уехало бы в чужое меню. */
+  async restaurantBelongs(restaurantId: string, enterpriseId: string): Promise<boolean> {
+    const r = await this.pool.query('SELECT 1 FROM restaurants WHERE id = $1 AND enterprise_id = $2', [restaurantId, enterpriseId]);
+    return r.rows.length > 0;
   }
 
   async createItem(restaurantId: string, data: CreateMenuItemInput, enterpriseId?: string): Promise<any> {
@@ -228,12 +234,18 @@ export class MenuService {
     return result.rows[0] || null;
   }
 
+  /**
+   * Удаление блюда — мягкое (deleted_at), как в «Номенклатуре». Жёсткий DELETE
+   * падал на проданных блюдах (order_items ссылается на menu_items) с 500, а у
+   * непроданных каскадом стирал техкарты с историей рецептуры.
+   */
   async deleteItem(itemId: string, enterpriseId?: string): Promise<boolean> {
-    const conditions = ['id = $1'];
+    const conditions = ['id = $1', 'deleted_at IS NULL'];
     const values: any[] = [itemId];
     if (enterpriseId) { conditions.push('enterprise_id = $2'); values.push(enterpriseId); }
     const result = await this.pool.query(
-      `DELETE FROM menu_items WHERE ${conditions.join(' AND ')}`,
+      `UPDATE menu_items SET deleted_at = CURRENT_TIMESTAMP, is_available = false, updated_at = CURRENT_TIMESTAMP
+        WHERE ${conditions.join(' AND ')}`,
       values
     );
     return (result.rowCount ?? 0) > 0;
@@ -380,7 +392,7 @@ export class MenuService {
         ) as modifiers
        FROM menu_items mi
        LEFT JOIN menu_item_modifiers m ON m.menu_item_id = mi.id AND m.is_available = true
-       WHERE mi.restaurant_id = $1
+       WHERE mi.restaurant_id = $1 AND mi.deleted_at IS NULL
        GROUP BY mi.id
        ORDER BY mi.name ASC`,
       [restaurantId]
@@ -451,7 +463,7 @@ export class MenuService {
   }
 
   async getStopList(restaurantId: string, enterpriseId?: string): Promise<any[]> {
-    const conditions = ['restaurant_id = $1', 'is_available = false', 'stop_reason IS NOT NULL'];
+    const conditions = ['restaurant_id = $1', 'is_available = false', 'stop_reason IS NOT NULL', 'deleted_at IS NULL'];
     const values: any[] = [restaurantId];
     let p = 2;
 

@@ -102,7 +102,7 @@ export class OrderService {
       // Fetch menu items to get prices
       const itemIds = data.items.map(i => i.menuItemId);
       const menuResult = await client.query(
-        `SELECT id, name, price, restaurant_id, category_id, loyalty_discount_allowed, promo_discount_allowed FROM menu_items WHERE id = ANY($1)`,
+        `SELECT id, name, price, restaurant_id, category_id, loyalty_discount_allowed, promo_discount_allowed FROM menu_items WHERE id = ANY($1) AND deleted_at IS NULL`,
         [itemIds]
       );
 
