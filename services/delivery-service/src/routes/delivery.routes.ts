@@ -26,6 +26,66 @@ router.get('/', authenticateUser, async (req: Request, res: Response) => {
   }
 });
 
+// ========== DELIVERY ZONES ==========
+// Важно держать ДО '/:id': иначе '/zones' попадает в getById как UUID и падает 500.
+router.get('/zones', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const restaurantId = req.query.restaurantId as string;
+    if (!restaurantId) return res.status(400).json({ error: 'restaurantId is required' });
+    const isSuper = req.userRole === 'super_admin';
+    if (!isSuper && !req.enterpriseId) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
+    }
+    const zones = await deliveryService.listZones(restaurantId, isSuper ? undefined : req.enterpriseId);
+    return res.json({ zones });
+  } catch (error) {
+    console.error('List zones error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.post('/zones', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const { restaurantId, ...data } = req.body;
+    if (!restaurantId) return res.status(400).json({ error: 'restaurantId is required' });
+    const zone = await deliveryService.createZone(restaurantId, data, req.enterpriseId);
+    return res.status(201).json({ zone });
+  } catch (error) {
+    console.error('Create zone error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.put('/zones/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const isSuper = req.userRole === 'super_admin';
+    if (!isSuper && !req.enterpriseId) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
+    }
+    const zone = await deliveryService.updateZone(req.params.id, req.body, isSuper ? undefined : req.enterpriseId);
+    if (!zone) return res.status(404).json({ error: 'Zone not found' });
+    return res.json({ zone });
+  } catch (error) {
+    console.error('Update zone error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.delete('/zones/:id', authenticateUser, async (req: Request, res: Response) => {
+  try {
+    const isSuper = req.userRole === 'super_admin';
+    if (!isSuper && !req.enterpriseId) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
+    }
+    const deleted = await deliveryService.deleteZone(req.params.id, isSuper ? undefined : req.enterpriseId);
+    if (!deleted) return res.status(404).json({ error: 'Zone not found' });
+    return res.json({ message: 'Zone deleted' });
+  } catch (error) {
+    console.error('Delete zone error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 router.get('/:id', authenticateUser, async (req: Request, res: Response) => {
   try {
     const delivery = await deliveryService.getById(req.params.id, req.enterpriseId);
@@ -163,66 +223,6 @@ router.post('/drivers/shift/end', authenticateUser, async (req: Request, res: Re
     return res.json({ shift });
   } catch (error) {
     console.error('End shift error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ========== DELIVERY ZONES ==========
-
-router.get('/zones', authenticateUser, async (req: Request, res: Response) => {
-  try {
-    const restaurantId = req.query.restaurantId as string;
-    if (!restaurantId) return res.status(400).json({ error: 'restaurantId is required' });
-    const isSuper = req.userRole === 'super_admin';
-    if (!isSuper && !req.enterpriseId) {
-      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
-    }
-    const zones = await deliveryService.listZones(restaurantId, isSuper ? undefined : req.enterpriseId);
-    return res.json({ zones });
-  } catch (error) {
-    console.error('List zones error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-router.post('/zones', authenticateUser, async (req: Request, res: Response) => {
-  try {
-    const { restaurantId, ...data } = req.body;
-    if (!restaurantId) return res.status(400).json({ error: 'restaurantId is required' });
-    const zone = await deliveryService.createZone(restaurantId, data, req.enterpriseId);
-    return res.status(201).json({ zone });
-  } catch (error) {
-    console.error('Create zone error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-router.put('/zones/:id', authenticateUser, async (req: Request, res: Response) => {
-  try {
-    const isSuper = req.userRole === 'super_admin';
-    if (!isSuper && !req.enterpriseId) {
-      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
-    }
-    const zone = await deliveryService.updateZone(req.params.id, req.body, isSuper ? undefined : req.enterpriseId);
-    if (!zone) return res.status(404).json({ error: 'Zone not found' });
-    return res.json({ zone });
-  } catch (error) {
-    console.error('Update zone error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-router.delete('/zones/:id', authenticateUser, async (req: Request, res: Response) => {
-  try {
-    const isSuper = req.userRole === 'super_admin';
-    if (!isSuper && !req.enterpriseId) {
-      return res.status(403).json({ error: 'Forbidden', message: 'Требуется контекст предприятия' });
-    }
-    const deleted = await deliveryService.deleteZone(req.params.id, isSuper ? undefined : req.enterpriseId);
-    if (!deleted) return res.status(404).json({ error: 'Zone not found' });
-    return res.json({ message: 'Zone deleted' });
-  } catch (error) {
-    console.error('Delete zone error:', error);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
