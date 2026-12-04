@@ -158,6 +158,25 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <h2>🔑 Пароли администраторов</h2>
+        <p style="margin:0 0 12px;font-size:13px;color:var(--color-text-secondary);">
+          Текущий пароль показать нельзя: в базе он хранится bcrypt-хешем. Здесь можно
+          сгенерировать новый — старый сразу перестаёт работать, а новый показывается
+          один раз в строке результата.
+        </p>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>Организация</th><th>Администратор</th><th>Роль</th><th>Статус</th><th>Пароль</th><th style="text-align:right;">Действие</th></tr>
+            </thead>
+            <tbody id="adminPwBody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--color-text-secondary);">Загрузка…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -280,6 +299,7 @@
       const u = AUTH.getUser() || {};
       document.getElementById('whoami').textContent = u.email || 'super_admin';
       loadOrgs();
+      loadAdminPw();
       pbLoad();
     })();
 
@@ -384,6 +404,72 @@
         </tr>`).join('');
       } catch (e) {
         body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--color-danger,#B23A20);">Ошибка: ' + esc(e.message) + '</td></tr>';
+      }
+    }
+
+    // ── Пароли администраторов: текущий не показываем, только генерируем новый ──
+    async function loadAdminPw() {
+      const body = document.getElementById('adminPwBody');
+      body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--color-text-secondary);">Загрузка…</td></tr>';
+      try {
+        const res = await AUTH.fetch('/api/enterprises');
+        const data = await res.json();
+        const orgs = data.enterprises || [];
+        const rows = [];
+        for (const org of orgs) {
+          const r = await AUTH.fetch('/api/enterprises/' + org.id + '/members');
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.message || d.error || ('HTTP ' + r.status));
+          (d.members || [])
+            .filter(m => ['owner', 'admin'].includes(m.enterprise_role))
+            .forEach(m => rows.push({ org, member: m }));
+        }
+        if (!rows.length) {
+          body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--color-text-secondary);">Администраторов пока нет</td></tr>';
+          return;
+        }
+        body.innerHTML = rows.map(({ org, member }) => {
+          const role = member.enterprise_role === 'owner' ? 'владелец' : 'admin';
+          const status = member.is_active ? 'активен' : '<span style="color:#B23A20;">отключён</span>';
+          const name = esc(((member.first_name || '') + ' ' + (member.last_name || '')).trim() || member.email);
+          return `<tr>
+            <td><strong>${esc(org.name)}</strong><br><span style="color:var(--color-text-secondary);font-size:12px;">${esc(org.subdomain || '—')}</span></td>
+            <td>${name}<br><span style="color:var(--color-text-secondary);font-size:12px;">${esc(member.email)}</span></td>
+            <td><span class="badge">${esc(role)}</span></td>
+            <td>${status}</td>
+            <td id="pwcell-${member.id}" style="font-size:12px;color:var(--color-text-secondary);">не хранится — только сгенерировать новый</td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button class="rowbtn primary" id="pwbtn-${member.id}" onclick="genAdminPw('${org.id}', '${member.id}', '${member.enterprise_role}')">Сгенерировать</button>
+            </td>
+          </tr>`;
+        }).join('');
+      } catch (e) {
+        body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:#B23A20;">Ошибка: ' + esc(e.message) + '</td></tr>';
+      }
+    }
+
+    async function genAdminPw(orgId, userId, role) {
+      const cell = document.getElementById('pwcell-' + userId);
+      const btn = document.getElementById('pwbtn-' + userId);
+      const url = role === 'owner'
+        ? '/api/enterprises/' + orgId + '/reset-owner-password'
+        : '/api/enterprises/' + orgId + '/members/' + userId + '/reset-password';
+      if (btn) { btn.disabled = true; btn.textContent = 'Генерирую…'; }
+      try {
+        const res = await AUTH.fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.message || d.error || ('HTTP ' + res.status));
+        cell.innerHTML = '<code style="font-family:monospace;background:#FBF7EC;padding:6px 8px;border-radius:6px;">' +
+          esc(d.newPassword) + '</code><div style="font-size:11px;color:var(--color-text-secondary);margin-top:4px;">' +
+          'показан один раз — старый пароль уже не работает</div>';
+      } catch (e) {
+        cell.innerHTML = '<span style="color:#B23A20;">Ошибка: ' + esc(e.message) + '</span>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Сгенерировать'; }
       }
     }
 
