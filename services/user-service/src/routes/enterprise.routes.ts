@@ -15,6 +15,18 @@ import {
 import { config } from '../config';
 import { encryptSecret, maskSecret } from '../utils/secrets';
 import { ensureSubdomainCertificate } from '../services/tenant-domain.service';
+import { checkEntry } from '../services/tenant-entry';
+
+// Запись уже зафиксирована. Не держим HTTP-ответ до конца долгого выпуска ACME.
+async function requestCertificate(label?: string|null) {
+  const pending = ensureSubdomainCertificate(label);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<{status:'pending'}>(resolve => {
+      timer = setTimeout(() => resolve({status:'pending'}), 3000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 
 // Адрес ВАТС выдаётся в карточке портала и ОБЯЗАН содержать порт: клиентская
 // библиотека дописывает :10150, если порта нет, и подключение уходит в пустоту.
@@ -31,6 +43,7 @@ const vatsSettingsSchema = Joi.object({
 });
 
 const createEnterpriseSchema = Joi.object({
+  connection_server: Joi.string().valid('main','nuhov').default('main'),
   name: Joi.string().min(1).max(200).required(),
   legal_name: Joi.string().max(200).allow('', null),
   tax_id: Joi.string().max(50).allow('', null),
@@ -67,6 +80,7 @@ const subdomainRule = Joi.string().lowercase().min(2).max(63)
   .messages({ 'string.pattern.base': 'Поддомен: строчные латинские буквы, цифры и дефис, не по краям' });
 
 const updateEnterpriseSchema = Joi.object({
+  connection_server: Joi.string().valid('main','nuhov'),
   name: Joi.string().min(1).max(200),
   legal_name: Joi.string().max(200).allow('', null),
   tax_id: Joi.string().max(50).allow('', null),
@@ -127,7 +141,7 @@ router.post('/', authenticateUser, requireSuperAdmin, async (req, res) => {
     const { owner, ...enterpriseData } = value;
     const result = await enterpriseService.createEnterpriseWithOwner(enterpriseData, owner);
     // Сертификат на <sub>.food-flow.ru — сразу, чтобы первый же заход был по https
-    const certificate = await ensureSubdomainCertificate(result.enterprise.subdomain);
+    const certificate = await requestCertificate(result.enterprise.subdomain);
     if (certificate.status === 'failed') console.error('Subdomain certificate failed:', certificate);
 
     return res.status(201).json({
@@ -503,6 +517,14 @@ router.post('/:id/reset-owner-password', authenticateUser, requireSuperAdmin, as
   }
 });
 
+router.get('/:id/connection-status', authenticateUser, requireSuperAdmin, async (req,res) => {
+  try {
+    const org = await enterpriseService.getEnterpriseById(req.params.id);
+    if (!org) return res.status(404).json({error:'Организация не найдена'});
+    return res.set('Cache-Control','no-store').json({ ...await checkEntry(org), state: org.entry_state });
+  } catch { return res.status(503).json({error:'Проверка недоступна'}); }
+});
+
 // Этап 2: редактирование организации супер-админом
 router.patch('/:id', authenticateUser, requireSuperAdmin, async (req, res) => {
   try {
@@ -510,8 +532,11 @@ router.patch('/:id', authenticateUser, requireSuperAdmin, async (req, res) => {
     if (vErr) {
       return res.status(400).json({ error: 'Validation error', message: vErr.details[0].message });
     }
-    const enterprise = await enterpriseService.updateEnterprise(req.params.id, value);
-    const certificate = value.subdomain ? await ensureSubdomainCertificate(enterprise.subdomain) : undefined;
+    if (value.connection_server === 'nuhov' && 'subdomain' in value && !value.subdomain) {
+      return res.status(400).json({error:'Для Nuhov нужен поддомен'});
+    }
+    const enterprise = await enterpriseService.updateEnterprise(req.params.id, value, true);
+    const certificate = value.subdomain ? await requestCertificate(enterprise.subdomain) : undefined;
     return res.json({ success: true, enterprise, certificate });
   } catch (error: any) {
     if (error.message === 'Enterprise not found') return res.status(404).json({ error: error.message });
@@ -520,6 +545,7 @@ router.patch('/:id', authenticateUser, requireSuperAdmin, async (req, res) => {
     if (error.code === '23505') {
       return res.status(409).json({ error: 'Conflict', message: 'Такой поддомен уже занят' });
     }
+    if (error.constraint === 'entry_rename') return res.status(400).json({error: error.message});
     // 23514 — CHECK на формат поддомена (страховка, если запрос прошёл мимо схемы)
     if (error.code === '23514') {
       return res.status(400).json({ error: 'Validation error', message: 'Недопустимый формат поддомена' });
@@ -728,9 +754,10 @@ router.put(
     try {
       const { id } = req.params;
 
+      if (req.body?.connection_server !== undefined) return res.status(403).json({error:'Только супер-администратор'});
       const enterprise = await enterpriseService.updateEnterprise(id, req.body);
       const certificate = req.body && req.body.subdomain
-        ? await ensureSubdomainCertificate(enterprise.subdomain) : undefined;
+        ? await requestCertificate(enterprise.subdomain) : undefined;
 
       return res.json({
         success: true,

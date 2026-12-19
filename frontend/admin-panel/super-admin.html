@@ -104,6 +104,12 @@
         </div>
         <label>Поддомен <span style="color:var(--color-text-secondary);font-weight:400;">— адрес вида <b id="subPreview">jezva</b>.food-flow.ru</span></label>
         <input id="orgSubdomain" placeholder="пусто — возьмём из названия; строчные латиница, цифры, дефис" pattern="[a-z0-9-]+">
+        <label for="orgServer">Сервер подключения</label>
+        <select id="orgServer">
+          <option value="main">Основной · 176.98.155.78</option>
+          <option value="nuhov">Nuhov · 193.233.88.1</option>
+        </select>
+        <small>Смена сервера выполняется в фоне. Состояние DNS и HTTPS — по кнопке «Проверить».</small>
 
         <h2 style="margin:22px 0 4px; font-size:14px;">Владелец организации</h2>
         <div class="grid2">
@@ -204,6 +210,12 @@
       </div>
       <label>Поддомен (пусто — без своего адреса)</label>
       <input id="editSubdomain" placeholder="jezva">
+        <label for="editServer">Сервер подключения</label>
+        <select id="editServer">
+          <option value="main">Основной · 176.98.155.78</option>
+          <option value="nuhov">Nuhov · 193.233.88.1</option>
+        </select>
+        <small>Смена сервера выполняется в фоне. Состояние DNS и HTTPS — по кнопке «Проверить».</small>
       <div class="alert" id="editAlert"></div>
       <div class="modal-actions">
         <button class="btn" onclick="saveEdit()">Сохранить</button>
@@ -375,6 +387,30 @@
     }
     Object.assign(window, { pbSave, pbRemove });
 
+    function entryLabel(state) {
+      return ({queued:'В очереди', checking:'Ожидаем публикацию DNS', credentials:'Не подключён API REG.RU', failed:'Не удалось переключить, повторим позже'})[state] || '';
+    }
+    async function checkServer(id,btn) {
+      const out = btn.nextElementSibling;
+      btn.disabled = true;
+      out.textContent = 'Проверяем DNS и HTTPS…';
+      try {
+        const res = await AUTH.fetch('/api/enterprises/' + id + '/connection-status');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const d = await res.json();
+        const messages = {
+          ready: 'DNS и HTTPS работают, организация совпадает.',
+          dns: 'DNS: ' + (d.ips || []).join(', ') + '. Ожидается ' + d.expected + '.',
+          unknown: 'Не удалось получить IP из DNS.',
+          https: 'IP совпадает, но HTTPS или API не отвечает.',
+          mismatch: 'Внимание: адрес вернул другую организацию.',
+          no_host: 'Проверьте поддомен.'
+        };
+        btn.previousElementSibling.textContent = entryLabel(d.state);
+        out.textContent = messages[d.status] || 'Неизвестный статус';
+      } catch (e) { out.textContent = 'Проверка не выполнена: ' + e.message; }
+      finally { btn.disabled = false; }
+    }
     let orgsCache = {};
     async function loadOrgs() {
       const body = document.getElementById('orgsBody');
@@ -392,7 +428,9 @@
         body.innerHTML = list.map(o => `<tr>
           <td><strong>${esc(o.name)}</strong></td>
           <td><span class="badge">${esc(BT[o.business_type] || o.business_type || '—')}</span></td>
-          <td>${o.subdomain ? '<a href="https://' + esc(o.subdomain) + '.food-flow.ru" target="_blank" rel="noopener">' + esc(o.subdomain) + '.food-flow.ru</a>' : '—'}</td>
+          <td>${o.subdomain ? '<a href="https://' + esc(o.subdomain) + '.food-flow.ru" target="_blank" rel="noopener">' + esc(o.subdomain) + '.food-flow.ru</a>' : '—'}<br><small>Выбран: ${o.connection_server === 'nuhov' ? 'Nuhov' : 'Основной'}</small>
+          <div>${entryLabel(o.entry_state)}</div>
+          ${o.subdomain ? `<button class="rowbtn" onclick="checkServer('${o.id}',this)">Проверить</button><div role="status" style="font-size:12px;max-width:260px"></div>` : ''}</td>
           <td>${esc(o.tax_id || '—')}</td>
           <td>${o.created_at ? new Date(o.created_at).toLocaleDateString('ru-RU') : '—'}</td>
           <td style="text-align:right;white-space:nowrap;">
@@ -546,6 +584,7 @@
       document.getElementById('editType').value = o.business_type || 'restaurant';
       document.getElementById('editTax').value = o.tax_id || '';
       document.getElementById('editSubdomain').value = o.subdomain || '';
+      document.getElementById('editServer').value = o.connection_server || 'main';
       boxAlert('editAlert', '');
       document.getElementById('editModal').style.display = 'flex';
     }
@@ -561,12 +600,13 @@
             business_type: document.getElementById('editType').value,
             tax_id: document.getElementById('editTax').value.trim(),
             // пустая строка = снять поддомен; в БД уникальность только среди заполненных
+            connection_server: document.getElementById('editServer').value,
             subdomain: document.getElementById('editSubdomain').value.trim().toLowerCase() || null
           })
         });
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || 'HTTP ' + res.status);
-        closeEdit(); loadOrgs(); showAlert('✅ Организация обновлена', true);
+        closeEdit(); loadOrgs(); showAlert('Настройки сохранены. Проверьте фактический маршрут в списке.', true);
       } catch (e) { boxAlert('editAlert', 'Не сохранено: ' + esc(e.message), false); }
     }
 
@@ -653,6 +693,7 @@
         name,
         business_type: document.getElementById('orgType').value,
         tax_id: document.getElementById('orgTax').value.trim(),
+        connection_server: document.getElementById('orgServer').value,
         subdomain: document.getElementById('orgSubdomain').value.trim().toLowerCase(),
         owner: { email, password, firstName, lastName: document.getElementById('ownLast').value.trim() }
       };
@@ -671,14 +712,16 @@
         const addr = sub ? 'https://' + sub + '.food-flow.ru' : '';
         const certLine = !sub ? '' : cert.status === 'issued'
           ? '<br>Адрес: <a href="' + esc(addr) + '" target="_blank" rel="noopener">' + esc(addr) + '</a> — сертификат выпущен'
+          : cert.status === 'pending' ? '<br>Адрес: ' + esc(addr) + ' — выпуск сертификата продолжается'
           : '<br>Адрес: ' + esc(addr) + ' — ⚠️ сертификат не выпущен сразу (' + esc(cert.message || cert.status || '—') +
             '), выпустится при первом заходе';
         showAlert('✅ Организация «' + esc(name) + '» создана.' + certLine + '<br>Доступ владельца:<div class="creds">' +
           esc(email) + ' / ' + esc(password) + '</div>', true);
         ['orgName','orgTax','ownFirst','ownLast','ownEmail','ownPass'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('orgServer').value = 'main';
         loadOrgs();
       } catch (e) {
-        showAlert('Ошибка: ' + esc(e.message), false);
+        showAlert(e instanceof TypeError || e instanceof SyntaxError ? 'Ответ не получен. Перед повтором проверьте список организаций.' : 'Ошибка: ' + esc(e.message), false);
       } finally {
         btn.disabled = false; btn.textContent = 'Создать организацию';
       }

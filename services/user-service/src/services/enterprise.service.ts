@@ -15,6 +15,7 @@ export interface CreateOwnerInput {
 }
 
 export interface Enterprise {
+  entry_state?: string;
   id: string;
   name: string;
   legal_name?: string;
@@ -30,6 +31,7 @@ export interface Enterprise {
   language: string;
   business_type: string;
   subdomain?: string | null;
+  connection_server?: 'main' | 'nuhov';
   features: any;
   is_active: boolean;
   is_demo: boolean;
@@ -61,6 +63,7 @@ export interface CreateEnterpriseInput {
   language?: string;
   business_type?: string;
   subdomain?: string | null;
+  connection_server?: 'main' | 'nuhov';
 }
 
 export interface UpdateEnterpriseInput {
@@ -77,6 +80,7 @@ export interface UpdateEnterpriseInput {
   language?: string;
   business_type?: string;
   subdomain?: string | null;
+  connection_server?: 'main' | 'nuhov';
   features?: any;
   metadata?: any;
 }
@@ -183,8 +187,8 @@ export class EnterpriseService {
       const entResult = await client.query(
         `INSERT INTO enterprises (
           name, legal_name, tax_id, phone, email, website,
-          subscription_plan, currency, timezone, language, business_type, subdomain
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          subscription_plan, currency, timezone, language, business_type, subdomain, connection_server
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING *`,
         [
           enterpriseData.name,
@@ -198,7 +202,7 @@ export class EnterpriseService {
           enterpriseData.timezone || 'Europe/Moscow',
           enterpriseData.language || 'ru',
           enterpriseData.business_type || 'restaurant',
-          subdomain
+          subdomain, enterpriseData.connection_server ?? 'main'
         ]
       );
       const enterprise = entResult.rows[0];
@@ -583,14 +587,21 @@ export class EnterpriseService {
    */
   async updateEnterprise(
     enterpriseId: string,
-    data: UpdateEnterpriseInput
+    data: UpdateEnterpriseInput,
+    superAdmin = false
   ): Promise<Enterprise> {
+    if (data.connection_server !== undefined) {
+      if (!superAdmin) throw Object.assign(new Error('Только супер-администратор'), {statusCode:403});
+      if (!['main','nuhov'].includes(data.connection_server)) {
+        throw Object.assign(new Error('Неизвестный сервер'), {statusCode:400});
+      }
+    }
     // Whitelist updatable columns — keys go straight into SQL, so never
     // interpolate arbitrary request-body keys (SQL injection).
     const ALLOWED_COLUMNS = [
       'name', 'legal_name', 'tax_id', 'phone', 'email', 'website', 'logo_url',
       'subscription_plan', 'currency', 'timezone', 'language', 'business_type',
-      'subdomain', 'features', 'metadata'
+      'subdomain', 'features', 'metadata', 'connection_server'
     ];
 
     const fields: string[] = [];
