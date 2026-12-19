@@ -1267,7 +1267,10 @@ AUTH.requireAuth();
       $('r-restaurant').innerHTML = restaurants.map(function (r) {
         return '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>';
       }).join('');
-      if (!restaurants.length) $('registerError').textContent = 'У организации нет точек — сначала заведите точку.';
+      $('registerForm').hidden = !restaurants.length;
+      $('registerForm').style.display = restaurants.length ? '' : 'none';
+      if (!restaurants.length) $('registerError').innerHTML = 'У организации нет точек. <a class="btn btn-primary" href="settings.html#points">Создать точку →</a>';
+      else $('registerError').textContent = '';
     }
 
     async function loadRegisters() {

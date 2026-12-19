@@ -846,6 +846,7 @@
         /* Тосты вместо alert(): во встроенном браузере VS Code модальные
            диалоги заблокированы и кнопка выглядит мёртвой */
         .notification {
+            pointer-events: none;
             position: fixed;
             top: 80px;
             right: 20px;
@@ -867,6 +868,15 @@
   <!-- Общий каркас админки: подключается последним, чтобы выровнять страничные стили -->
   <link rel="stylesheet" href="/css/admin-shell.css">
   <script src="js/admin-shell.js" defer></script>
+<style>
+    #points [hidden]{display:none!important}
+    #points .point-row,#points .point-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    #points .point-row {padding:14px 0;border-bottom:1px solid var(--admin-border);overflow-wrap:anywhere}
+    #points .point-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;margin:18px 0}
+    #points label {display:grid;gap:6px;min-width:0;font-size:14px}
+    #points .form-control {min-width:0;width:100%;box-sizing:border-box}
+    #pointNotice {margin:12px 0;overflow-wrap:anywhere}
+    </style>
 </head>
 <body>
 <!-- ══ SIDEBAR OVERLAY (mobile) ══ -->
@@ -1095,6 +1105,7 @@ AUTH.requireAuth();
         <!-- Tabs -->
         <div class="tabs">
             <button class="tab-button active" data-tab="general">Общие</button>
+            <button class="tab-button" data-tab="points">Точки</button>
             <button class="tab-button" data-tab="features">Функционал</button>
             <button class="tab-button" data-tab="roles">Роли и доступ</button>
             <button class="tab-button" data-tab="pbx">Настройки АТС</button>
@@ -1102,6 +1113,32 @@ AUTH.requireAuth();
             <button class="tab-button" data-tab="integration">Интеграции</button>
         </div>
 
+        <div id="points" class="tab-content">
+          <section class="card">
+            <div class="card-header point-actions"><h2>Точки организации</h2>
+              <button type="button" class="btn btn-primary" id="pointNew" hidden>+ Добавить точку</button>
+            </div>
+            <div class="card-body">
+              <p>Точка — отдельное заведение или филиал. К ней привязываются кассы, меню, склад и смены.</p>
+              <div id="pointList"></div>
+              <form id="pointForm" hidden>
+                <div class="point-fields">
+                  <label>Название точки *<input class="form-control" name="name" required maxlength="255" placeholder="Например, Кофейня на Центральной"></label>
+                  <label>Телефон<input class="form-control" name="phone" type="tel" maxlength="20" autocomplete="off"></label>
+                  <label>Открытие<input class="form-control" name="opensAt" type="time"></label>
+                  <label>Закрытие<input class="form-control" name="closesAt" type="time"></label>
+                  <label>Стоимость доставки, ₽<input class="form-control" name="deliveryFee" type="number" min="0" step="0.01"></label>
+                  <label>Минимальный заказ, ₽<input class="form-control" name="minimumOrder" type="number" min="0" step="0.01"></label>
+                </div>
+                <button class="btn btn-primary" id="pointSave" type="submit">Создать точку</button>
+                <button class="btn btn-secondary" id="pointCancel" type="button">Отмена</button>
+              </form>
+              <div id="pointNotice" role="status" aria-live="polite"></div>
+              <div class="point-actions"><button class="btn btn-secondary" id="pointReload" type="button">Обновить список</button>
+                <a class="btn btn-primary" href="devices.html" id="pointDevices" hidden>Перейти к кассам →</a></div>
+            </div>
+          </section>
+        </div>
         <!-- General Settings Tab -->
         <div id="general" class="tab-content active">
             <div class="card">
@@ -1852,7 +1889,7 @@ AUTH.requireAuth();
             if (!res.ok) throw new Error(await apiError(res));
             const data = await res.json();
             const list = data.restaurants || data.data || [];
-            if (!list.length) throw new Error('У предприятия нет ни одного заведения');
+            if (!list.length) throw new Error('Создайте точку в разделе «Настройки → Точки»');
             pbxRestaurantId = list[0].id;
             return pbxRestaurantId;
         }
@@ -2640,7 +2677,9 @@ AUTH.requireAuth();
         tgLoad();
         loadGeneralSettings();
         loadFeatureSettings();
-        loadPBXSettings();
+        const pbxTab = document.querySelector('[data-tab="pbx"]');
+        if (pbxTab.classList.contains('active')) loadPBXSettings();
+        else pbxTab.addEventListener('click', loadPBXSettings, {once:true});
         loadUsers();
     </script>
 </div><!-- /main-wrapper -->
@@ -2673,5 +2712,6 @@ function closeSidebarMobile() {
   } catch(e) {}
 })();
 </script>
+    <script src="js/points.js?v=1"></script>
 </body>
 </html>

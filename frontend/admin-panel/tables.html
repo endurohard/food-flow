@@ -1313,7 +1313,7 @@ AUTH.requireAuth();
         const list = restData.restaurants || [];
         if (!list.length) {
           // Не сбой, а отсутствие точки: столы привязаны к точке
-          document.getElementById('tablesGrid').innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:60px;color:var(--color-grey-5);">У предприятия нет ни одной точки — сначала создайте её в «Настройках»</div>';
+          document.getElementById('tablesGrid').innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:60px;color:var(--color-grey-5);">У предприятия нет ни одной точки — сначала <a href="settings.html#points">создайте её в «Настройки → Точки»</a></div>';
           tables = [];
           updateStats();
           return;

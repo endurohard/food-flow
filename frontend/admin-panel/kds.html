@@ -1214,7 +1214,7 @@ AUTH.requireAuth();
       const res = await AUTH.fetch('/api/restaurants');
       if (!res.ok) throw new Error('точки не загрузились: HTTP ' + res.status);
       const list = (await res.json()).restaurants || [];
-      if (!list.length) throw new Error('у организации нет ни одной точки');
+      if (!list.length) throw new Error('нет точек. Создайте первую в разделе «Настройки → Точки»');
       kdsRestaurantId = list[0].id;
       return kdsRestaurantId;
     }

@@ -1261,7 +1261,7 @@ AUTH.requireAuth();
       }).join('');
       var hallTables = st.tables.filter(inHall);
       var empty = $('hdEmpty');
-      if (!st.restaurantId && st.loaded) { empty.innerHTML = '<div><b>Нет ни одной точки</b>Столы привязаны к точке — сначала создайте её в «Настройках».</div>'; empty.classList.add('show'); }
+      if (!st.restaurantId && st.loaded) { empty.innerHTML = '<div><b>Нет ни одной точки</b>Столы привязаны к точке — сначала <a href="settings.html#points">создайте её в «Настройки → Точки»</a>.</div>'; empty.classList.add('show'); }
       else if (st.loaded && !hallTables.length && !st.decor.filter(inHall).length) { empty.innerHTML = '<div><b>' + HALLS[st.hall] + ' пока пустой</b>Перетащите стол или стену из панели слева.</div>'; empty.classList.add('show'); }
       else empty.classList.remove('show');
       $('hdZoomVal').textContent = Math.round(st.zoom * 100) + '%';
