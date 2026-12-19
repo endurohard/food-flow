@@ -11,6 +11,17 @@ SSH = ['ssh','-F','/dev/null','-o','BatchMode=yes','-o','ConnectTimeout=8',
        '-i',str(HOME/'.ssh/foodflow_entry'),'root@193.233.88.1']
 
 
+DNS = SSH[:-5] + ['-o','UserKnownHostsFile='+str(HOME/'.ssh/foodflow_dns_hosts'),
+                  '-i',str(HOME/'.ssh/foodflow_dns'),'itadmin@192.168.6.191']
+
+
+def dispatch(job):
+    payload = json.dumps(job)+'\n'
+    if subprocess.check_output(SSH,input=payload,text=True,timeout=120).strip() != 'prepared':
+        return 'failed'
+    return subprocess.check_output(DNS,input=payload,text=True,timeout=120).strip()
+
+
 def sql(text):
     return subprocess.check_output(['docker','exec','-i','food-flow-postgres','psql','-XAtq',
         '-v','ON_ERROR_STOP=1','-U','foodflow','-d','foodflow'],input=text,text=True,timeout=12).splitlines()
@@ -26,7 +37,7 @@ def process():
         version = int(job.pop('version'))
         enterprise = uuid.UUID(job['id'])
         try:
-            state = subprocess.check_output(SSH,input=json.dumps(job)+'\n',text=True,timeout=120).strip()
+            state = dispatch(job)
         except subprocess.SubprocessError:
             state = 'failed'
         if state not in ('checking','credentials','failed','done'):

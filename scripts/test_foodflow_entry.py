@@ -24,3 +24,20 @@ class Routes(unittest.TestCase):
         self.assertIn('req.ssl_sni -i cafe-22.food-flow.ru\n',changed)
         self.assertEqual(ff.route(changed,'cafe-22'),changed)
         self.assertTrue(changed.endswith(cfg))
+    def test_only_after_prepare(self):
+        from unittest.mock import patch
+        import dispatch_entry as agent
+        job = {'connection_server':'nuhov'}
+        with patch.object(agent.subprocess,'check_output',return_value='failed') as call:
+            self.assertEqual(agent.dispatch(job),'failed')
+            self.assertEqual(call.call_count,1)
+        with patch.object(agent.subprocess,'check_output',side_effect=['prepared','done']) as call:
+            self.assertEqual(agent.dispatch(job),'done')
+            self.assertEqual(call.call_args_list[1].args[0],agent.DNS)
+
+    def test_remove_exact(self):
+        from unittest.mock import patch
+        zone = [dict(subname='*',rectype='A',content=ff.MAIN)]
+        with patch.object(ff,'reg',side_effect=[{'rrs':zone+[dict(subname='vdoh',rectype='A',content=ff.EDGE)]},{},{'rrs':zone}]) as api:
+            self.assertTrue(ff.sync_record('vdoh','main'))
+            api.assert_any_call('remove_record',subdomain='vdoh',record_type='A',content=ff.EDGE)

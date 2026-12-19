@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import ssl
 import sys
 import tempfile
 import urllib.parse
@@ -101,16 +102,21 @@ def verify(name,ip,owner):
 
 
 def reg(method,**params):
-    path = Path('/etc/foodflow/reg.json')
-    if path.stat().st_mode & 0o077 or path.stat().st_uid != 0:
-        raise PermissionError()
-    account = json.loads(path.read_text())
-    payload = dict(username=account['username'],password=account['password'],domains=[{'dname':DOMAIN}],**params)
+    # Только на x99: используем действующую конфигурацию, не копируем её на входные серверы.
+    script = Path('/usr/local/bin/regru-dns.sh').read_text()
+    login = re.search(r'(?m)^USERNAME=\$\{REGRU_USER:-([^}]+)\}$',script)
+    if not login:
+        raise ValueError('Не найден логин регистратора')
+    username = login.group(1).strip("'\"")
+    password = Path('/etc/regru.pass').read_text().rstrip('\r\n')
+    context = ssl.create_default_context()
+    context.load_cert_chain('/etc/ssl/regru/client.crt','/etc/ssl/regru/client.key')
+    payload = dict(username=username,password=password,domains=[{'dname':DOMAIN}],**params)
     body = urllib.parse.urlencode(dict(input_format='json',output_format='json',input_data=json.dumps(payload))).encode()
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args):
             return None
-    with urllib.request.build_opener(NoRedirect).open('https://api.reg.ru/api/regru2/zone/'+method,body,timeout=15) as response:
+    with urllib.request.build_opener(NoRedirect,urllib.request.HTTPSHandler(context=context)).open('https://api.reg.ru/api/regru2/zone/'+method,body,timeout=15) as response:
         data = json.load(response)
     domain, = data['answer']['domains']
     if data['result']!='success' or domain['result']!='success' or domain['dname']!=DOMAIN:
@@ -118,23 +124,30 @@ def reg(method,**params):
     return domain
 
 
-def apply(job):
+def sync_record(label,profile):
+    action = change(reg('get_resource_records')['rrs'],label,profile)
+    if action:
+        params = dict(ipaddr=EDGE) if action=='add_alias' else dict(record_type='A',content=EDGE)
+        reg(action,subdomain=label,**params)
+        if change(reg('get_resource_records')['rrs'],label,profile):
+            return False
+    return True
+
+
+def apply(job,dns=False):
     label,profile,owner = job['subdomain'],job['connection_server'],str(uuid.UUID(job['id']))
     name = host(label)
     if profile not in ('main','nuhov'):
         raise ValueError()
     verify(name,MAIN,owner)
     if profile=='nuhov':
-        prepare(label)
+        if not dns:
+            prepare(label)
         verify(name,EDGE,owner)
-    if not Path('/etc/foodflow/reg.json').exists():
-        return 'credentials'
-    action = change(reg('get_resource_records')['rrs'],label,profile)
-    if action:
-        params = dict(ipaddr=EDGE) if action=='add_alias' else dict(record_type='A',content=EDGE)
-        reg(action,subdomain=label,**params)
-        if change(reg('get_resource_records')['rrs'],label,profile):
-            return 'checking'
+    if not dns:
+        return 'prepared'
+    if not sync_record(label,profile):
+        return 'checking'
     ip = EDGE if profile=='nuhov' else MAIN
     for ns in ('ns1.reg.ru','ns2.reg.ru'):
         if run('dig','+short','+tries=1','+time=4','@'+ns,name,'A').split()!=[ip]:
@@ -148,7 +161,7 @@ if __name__=='__main__':
     with open('/run/foodflow-entry.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         try:
-            print(apply(json.loads(sys.stdin.readline(1024))))
+            print(apply(json.loads(sys.stdin.readline(1024)),sys.argv[1:]==['--dns']))
         except Exception as exc:
             print('failed')
             print(type(exc).__name__,file=sys.stderr)
