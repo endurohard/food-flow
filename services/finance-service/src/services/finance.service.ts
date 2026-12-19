@@ -1,4 +1,5 @@
 import pkg from 'pg';
+import { salesOverview, SalesFilter } from './sales-overview';
 const { Pool } = pkg;
 import crypto from 'crypto';
 import { YooKassaService } from './yookassa.service';
@@ -16,6 +17,10 @@ export class FinanceService {
       config.yookassa.secretKey,
       config.yookassa.returnUrl
     );
+  }
+
+  getSalesOverview(filter: SalesFilter) {
+    return salesOverview(this.pool, filter);
   }
 
   // ========== КАССЫ ==========

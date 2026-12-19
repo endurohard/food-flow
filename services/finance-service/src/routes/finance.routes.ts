@@ -7,7 +7,7 @@ import { idempotencyCheck } from '../middleware/idempotency.middleware';
 import { config } from '../config';
 
 const router = Router();
-const financeService = new FinanceService(config.database.url);
+export const financeService = new FinanceService(config.database.url);
 const exportService = new ExportService(config.database.url);
 
 // ========== КАССЫ ==========
@@ -275,6 +275,32 @@ router.post('/expenses/from-supply-invoice', authenticateInternal, requireRole('
 });
 
 // ========== ОТЧЁТЫ ==========
+
+const reportDay = Joi.string().pattern(/^(?!0000)\d{4}-\d{2}-\d{2}$/).required().custom((day, helpers) => {
+  const time = Date.parse(day);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day
+    ? day : helpers.error('any.invalid');
+});
+const overviewQuery = Joi.object({ from: reportDay, to: reportDay, restaurantId: Joi.string().uuid() });
+
+router.get('/reports/sales-overview', authenticateUser, requireRole('admin', 'owner', 'manager'),
+  async (req: Request, res: Response) => {
+    const actor = Joi.object({ userId: Joi.string().uuid().required(), enterpriseId: Joi.string().uuid().required() })
+      .validate({ userId: req.userId, enterpriseId: req.enterpriseId });
+    if (actor.error) return res.status(403).json({ error: 'Требуется контекст предприятия' });
+    const { value, error } = overviewQuery.validate(req.query);
+    if (error || value.from > value.to || Date.parse(value.to) - Date.parse(value.from) >= 93 * 86400000) {
+      return res.status(400).json({ error: 'Укажите from и to в формате YYYY-MM-DD (до 93 дней) и корректный restaurantId' });
+    }
+    try {
+      const report = await financeService.getSalesOverview({ ...value, ...actor.value });
+      if (!report) return res.status(403).json({ error: 'Нет доступа к отчёту' });
+      return res.json(report);
+    } catch (err) {
+      console.error('Ошибка отчёта о продажах', err);
+      return res.status(500).json({ error: 'Ошибка отчёта о продажах' });
+    }
+  });
 
 router.get('/reports/cash-daily', authenticateUser, requireRole('admin', 'owner', 'manager'), async (req: Request, res: Response) => {
   try {

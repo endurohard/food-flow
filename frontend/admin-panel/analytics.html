@@ -760,6 +760,9 @@
   <!-- Общий каркас админки: подключается последним, чтобы выровнять страничные стили -->
   <link rel="stylesheet" href="/css/admin-shell.css">
   <script src="js/admin-shell.js" defer></script>
+  <link rel="stylesheet" href="/css/sales-overview.css">
+  <script src="js/units.js" defer></script>
+  <script src="js/sales-overview.js" defer></script>
 </head>
 <body>
 <!-- ══ SIDEBAR OVERLAY (mobile) ══ -->
@@ -978,7 +981,13 @@ AUTH.requireAuth();
     </div>
   </header>
 
-        <div class="container an-page">
+  <div class="container an-page">
+    <div class="so-tabs" role="group" aria-label="Вид аналитики">
+      <button aria-pressed="true" aria-controls="salesOverview">Обзор</button>
+      <button aria-pressed="false" aria-controls="salesDetails">Подробно</button>
+    </div>
+    <section id="salesOverview" aria-label="Обзор продаж"></section>
+    <div id="salesDetails" hidden>
   <style>
     /* ══ Аналитика ══════════════════════════════════════════════════════
        Палитра каналов проверена валидатором (CVD/контраст) на фоне #FFFDF7:
@@ -1214,6 +1223,7 @@ AUTH.requireAuth();
   </div>
 
   <div class="an-tip" id="anTip" role="tooltip"></div>
+    </div>
 </div>
 
   <script>
@@ -1712,7 +1722,7 @@ AUTH.requireAuth();
       load();
     }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+    $('salesDetails').addEventListener('sales:open', init, { once: true });
   })();
   </script>
 </div><!-- /main-wrapper -->
