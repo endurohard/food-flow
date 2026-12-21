@@ -105,7 +105,31 @@
     #dish-search { padding:0 48px 0 40px; height:44px; font-size:16px; }
     #dish-search::-webkit-search-cancel-button { display:none; }
     #dish-clear { position:absolute; top:0; right:0; width:44px; height:44px; padding:0; font-size:24px; color:#475467; background:transparent; }
-    #dish-clear[hidden] { display:none; }
+    #dish-clear[hidden], #dish-modal[hidden] { display:none; }
+    #dish-open { display:flex; gap:10px; align-items:center; min-height:44px; margin:10px 14px 0; flex:none; }
+    #dish-modal { position:fixed; inset:0; z-index:100; background:rgba(15,25,33,.52); display:grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items:center; padding:10px; }
+    .dish-box { width:min(620px,100%); height:min(660px,100%); min-height:0; background:#fff; border-radius:18px; display:flex; flex-direction:column; box-shadow:0 12px 50px #0003; overflow:hidden; }
+    .dish-box header,.dish-box footer,.dish-row,.dish-add { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .dish-box header { padding:6px 12px 0 18px; }
+    .dish-box h2 { margin:0; font-size:19px; }
+    .dish-box .dish-find { margin-top:4px; }
+    #dish-count { padding:9px 18px; color:#667085; font-size:13px; }
+    #dish-results { flex:1; overflow:auto; overscroll-behavior:contain; padding:0 14px; }
+    .dish-row { border-top:1px solid #e8ebee; gap:5px; }
+    .dish-row .dish-minus { order:-2; }
+    .dish-row .dish-qty { order:-1; }
+    .dish-add { background:white; color:#18232c; flex:1; min-width:0; padding:10px 2px; min-height:62px; font-size:16px; text-align:left; }
+    .dish-add:hover { background:#f4faf7; }
+    .dish-add span:first-child { overflow-wrap:anywhere; }
+    .dish-add small { display:block; margin-top:4px; color:#667085; font-weight:400; }
+    .dish-add b { white-space:nowrap; margin-left:auto; }
+    .dish-add i,.dish-minus,#dish-close { font:24px/44px sans-serif; text-align:center; width:44px; height:44px; padding:0; flex:none; border-radius:12px; background:#e6f6ee; color:#147647; }
+    .dish-minus,#dish-close { background:#f2f4f6; color:#344054; }
+    .dish-qty { min-width:22px; text-align:center; font-weight:700; }
+    .dish-box footer { padding:10px 16px; border-top:1px solid #e8ebee; font-weight:600; }
+    #dish-done { width:auto; padding:12px 24px; margin:0; font-size:16px; }
+    @media(max-width:480px){ .dish-add{font-size:14px;gap:4px} .dish-box footer{font-size:14px} #dish-results{padding:0 8px} }
+
     #grid .muted { grid-column:1/-1; }
     .cats { display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto; flex-shrink: 0; }
     .cats button { padding: 10px 14px; background: #fff; border: 1px solid var(--admin-panel-border, #d6d9de); font-size: 15px; white-space: nowrap; color: inherit; }
@@ -308,11 +332,7 @@
     </div>
     <div class="till-main">
       <div class="menu-col">
-        <div class="dish-find" role="search">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
-          <input type="search" id="dish-search" placeholder="Поиск по всему меню" aria-label="Поиск блюд по названию или артикулу" aria-controls="grid" autocomplete="off" spellcheck="false" enterkeyhint="search">
-          <button type="button" id="dish-clear" hidden aria-label="Очистить поиск">×</button>
-        </div>
+        <button type="button" class="btn-secondary" aria-haspopup="dialog" id="dish-open"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg> Поиск блюд</button>
         <div class="cats" id="cats"></div>
         <div class="grid" id="grid"><p class="muted">Загрузка меню…</p></div>
       </div>
@@ -345,6 +365,19 @@
     </div>
   </div>
 
-  <script src="/js/cash-register.js?v=dish-search-1"></script>
+  <div id="dish-modal" hidden>
+    <section class="dish-box" role="dialog" aria-modal="true" aria-labelledby="dish-title">
+      <header><h2 id="dish-title">Поиск блюд</h2><button id="dish-close" aria-label="Закрыть поиск">×</button></header>
+        <div class="dish-find" role="search">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+          <input type="search" id="dish-search" placeholder="Название блюда или артикул" aria-label="Поиск блюд по названию или артикулу" aria-controls="dish-results" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <button type="button" id="dish-clear" hidden aria-label="Очистить поиск">×</button>
+        </div>
+      <div id="dish-count" role="status"></div>
+      <div id="dish-results"></div>
+      <footer><span id="dish-summary" aria-live="polite"></span><button id="dish-done" class="btn-primary">Готово</button></footer>
+    </section>
+  </div>
+  <script src="/js/cash-register.js?v=dish-modal-2"></script>
 </body>
 </html>

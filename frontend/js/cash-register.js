@@ -104,6 +104,7 @@
   }
 
   function lockScreen(msg) {
+    closeDishSearch();
     dropCashierAuth();
     state.cart = [];
     setOpenCheck(null);
@@ -470,24 +471,75 @@
   });
 
   function normalizeDish(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').trim(); }
+  var matches = [];
   function updateSearch() {
+    var query = normalizeDish($('dish-search').value);
+    var words = query.split(/\s+/);
     $('dish-clear').hidden = !$('dish-search').value;
-    $('grid').scrollTop = 0;
-    renderCats();
-    renderGrid();
+    matches = state.items.filter(function (i) {
+      var text = normalizeDish(i.name) + ' ' + normalizeDish(i.sku);
+      return !isStopped(i) && words.every(function (word) { return text.includes(word); });
+    });
+    $('dish-count').textContent = matches.length ? (query ? 'Найдено: ' : 'Всё меню · ') + matches.length : 'Ничего не найдено. Попробуйте другое название.';
+    var cats = new Map(state.categories.map(function(c){return [c.id,c.name];}));
+    $('dish-results').innerHTML = matches.map(function (i) {
+      var qty = qtyOf(i.id), name = esc(i.name);
+      return '<div class="dish-row" data-id="'+esc(i.id)+'"><button class="dish-add" aria-label="Добавить '+name+'"><span>'+name+'<small>'+esc(cats.get(i.category_id)||'')+'</small></span><b>'+money(i.price)+'</b><i>+</i></button>' +
+        (qty ? '<span class="dish-qty">'+qty+'</span><button class="dish-minus" aria-label="Убрать одну порцию: '+name+'">−</button>' : '')+'</div>';
+    }).join('');
+    var total=state.cart.reduce(function(sum,r){return sum+r.qty;},0);
+    $('dish-summary').textContent = total ? 'В чеке: '+total+' шт.' : 'Чек пуст';
   }
-  function clearSearch() {
+  function resetDishQuery() {
     $('dish-search').value = '';
+    $('dish-results').scrollTop = 0;
     updateSearch();
+    $('dish-search').focus();
   }
-  $('dish-search').addEventListener('input', updateSearch);
-  $('dish-search').addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { e.preventDefault(); clearSearch(); }
-  });
-  $('dish-clear').addEventListener('click', function () { clearSearch(); $('dish-search').focus(); });
+  function closeDishSearch() {
+    if ($('dish-modal').hidden) return;
+    $('dish-modal').hidden=true;
+    $('till-screen').inert=false;
+    $('dish-search').value='';
+    $('dish-results').replaceChildren();
+    matches=[];
+    $('dish-open').focus();
+  }
+  $('dish-open').onclick=function(){
+    $('dish-modal').hidden=false;
+    $('till-screen').inert=true;
+    resetDishQuery();
+  };
+  $('dish-clear').onclick=resetDishQuery;
+  $('dish-close').onclick=$('dish-done').onclick=closeDishSearch;
+  $('dish-modal').onclick=function(e){if(e.target===this)closeDishSearch();};
+  $('dish-search').oninput=function(){ $('dish-results').scrollTop=0;updateSearch(); };
+  $('dish-modal').onkeydown=function(e){
+    if(e.isComposing)return;
+    if(e.key==='Escape'){e.preventDefault();closeDishSearch();}
+    if(e.key==='Enter' && e.target===$('dish-search')){
+      e.preventDefault();
+      if(!e.repeat && matches.length===1 && normalizeDish(e.target.value)) $('dish-results').querySelector('.dish-add').click();
+    }
+    if(e.key==='Tab'){
+      if(e.shiftKey && e.target===$('dish-close')){e.preventDefault();$('dish-done').focus();}
+      if(!e.shiftKey && e.target===$('dish-done')){e.preventDefault();$('dish-close').focus();}
+    }
+  };
+  $('dish-results').onclick=function(e){
+    var btn=e.target.closest('button');if(!btn)return;
+    var row=btn.closest('.dish-row'),id=row.dataset.id;
+    var idx=Array.prototype.indexOf.call(this.children,row);
+    var minus=btn.classList.contains('dish-minus');
+    var item=findItem(id);if(!item || (!minus && isStopped(item)))return updateSearch();
+    changeQty(id,minus?-1:1);
+    updateSearch();
+    var next=this.children[idx];
+    if(next && e.detail===0 && document.activeElement!==$('dish-search')) (next.querySelector(minus?'.dish-minus':'.dish-add')||next.firstElementChild).focus({preventScroll:true});
+  };
 
   function renderCats() {
-    var active = normalizeDish($('dish-search').value) ? 'all' : state.category;
+    var active = state.category;
     var used = {};
     state.items.forEach(function (i) { used[i.category_id] = true; });
     var cats = [{ id: 'all', name: 'Все' }].concat(state.categories.filter(function (c) { return used[c.id]; }));
@@ -495,7 +547,7 @@
       return '<button data-id="' + esc(c.id) + '" class="' + (active === c.id ? 'active' : '') + '">' + esc(c.name) + '</button>';
     }).join('');
     $('cats').querySelectorAll('button').forEach(function (b) {
-      b.addEventListener('click', function () { state.category = b.dataset.id; clearSearch(); });
+      b.addEventListener('click', function () { state.category = b.dataset.id; $('grid').scrollTop=0; renderCats(); renderGrid(); });
     });
   }
 
@@ -505,14 +557,8 @@
   }
 
   function renderGrid() {
-    var query = normalizeDish($('dish-search').value);
-    var words = query.split(/\s+/);
-    var list = state.items.filter(function (i) {
-      if (!query) return state.category === 'all' || i.category_id === state.category;
-      var text = normalizeDish(i.name) + ' ' + normalizeDish(i.sku);
-      return words.every(function (word) { return text.includes(word); });
-    });
-    if (!list.length) { $('grid').innerHTML = '<p class="muted" role="status">' + (query ? 'Ничего не найдено. Проверьте название или артикул.' : 'В меню нет доступных позиций.') + '</p>'; return; }
+    var list = state.items.filter(function (i) { return state.category === 'all' || i.category_id === state.category; });
+    if (!list.length) { $('grid').innerHTML = '<p class="muted">В меню нет доступных позиций.</p>'; return; }
     $('grid').innerHTML = list.map(function (i) {
       var q = qtyOf(i.id);
       return '<button class="tile" data-id="' + esc(i.id) + '">' + (q ? '<span class="qty-badge">' + q + '</span>' : '') +
@@ -728,7 +774,7 @@
       state.cart = [];
       var paidCheck = state.openCheckId;
       setOpenCheck(null);
-      clearSearch();
+      renderGrid();
       renderCart();
       if (paidCheck) loadChecks();
       var sale = d.sale || {};
