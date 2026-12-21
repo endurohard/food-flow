@@ -301,6 +301,9 @@
   }
 
   async function openTill() {
+    $('dish-search').value = '';
+    $('dish-clear').hidden = true;
+    state.category = 'all';
     show('till-screen');
     var u = state.user || {};
     $('till-register').textContent = state.register.name;
@@ -466,15 +469,33 @@
     }
   });
 
+  function normalizeDish(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').trim(); }
+  function updateSearch() {
+    $('dish-clear').hidden = !$('dish-search').value;
+    $('grid').scrollTop = 0;
+    renderCats();
+    renderGrid();
+  }
+  function clearSearch() {
+    $('dish-search').value = '';
+    updateSearch();
+  }
+  $('dish-search').addEventListener('input', updateSearch);
+  $('dish-search').addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); clearSearch(); }
+  });
+  $('dish-clear').addEventListener('click', function () { clearSearch(); $('dish-search').focus(); });
+
   function renderCats() {
+    var active = normalizeDish($('dish-search').value) ? 'all' : state.category;
     var used = {};
     state.items.forEach(function (i) { used[i.category_id] = true; });
     var cats = [{ id: 'all', name: 'Все' }].concat(state.categories.filter(function (c) { return used[c.id]; }));
     $('cats').innerHTML = cats.map(function (c) {
-      return '<button data-id="' + esc(c.id) + '" class="' + (state.category === c.id ? 'active' : '') + '">' + esc(c.name) + '</button>';
+      return '<button data-id="' + esc(c.id) + '" class="' + (active === c.id ? 'active' : '') + '">' + esc(c.name) + '</button>';
     }).join('');
     $('cats').querySelectorAll('button').forEach(function (b) {
-      b.addEventListener('click', function () { state.category = b.dataset.id; renderCats(); renderGrid(); });
+      b.addEventListener('click', function () { state.category = b.dataset.id; clearSearch(); });
     });
   }
 
@@ -484,8 +505,14 @@
   }
 
   function renderGrid() {
-    var list = state.items.filter(function (i) { return state.category === 'all' || i.category_id === state.category; });
-    if (!list.length) { $('grid').innerHTML = '<p class="muted">В меню нет доступных позиций.</p>'; return; }
+    var query = normalizeDish($('dish-search').value);
+    var words = query.split(/\s+/);
+    var list = state.items.filter(function (i) {
+      if (!query) return state.category === 'all' || i.category_id === state.category;
+      var text = normalizeDish(i.name) + ' ' + normalizeDish(i.sku);
+      return words.every(function (word) { return text.includes(word); });
+    });
+    if (!list.length) { $('grid').innerHTML = '<p class="muted" role="status">' + (query ? 'Ничего не найдено. Проверьте название или артикул.' : 'В меню нет доступных позиций.') + '</p>'; return; }
     $('grid').innerHTML = list.map(function (i) {
       var q = qtyOf(i.id);
       return '<button class="tile" data-id="' + esc(i.id) + '">' + (q ? '<span class="qty-badge">' + q + '</span>' : '') +
@@ -701,7 +728,7 @@
       state.cart = [];
       var paidCheck = state.openCheckId;
       setOpenCheck(null);
-      renderGrid();
+      clearSearch();
       renderCart();
       if (paidCheck) loadChecks();
       var sale = d.sale || {};

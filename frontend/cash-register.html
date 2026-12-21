@@ -100,6 +100,13 @@
     .till-header .title small { display: block; font-weight: 400; font-size: 13px; color: var(--color-text-secondary, #6b7280); }
     .till-main { flex: 1; display: flex; min-height: 0; }
     .menu-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .dish-find { position:relative; margin:10px 14px 0; flex:none; }
+    .dish-find svg { position:absolute; left:12px; top:12px; color:#667085; pointer-events:none; }
+    #dish-search { padding:0 48px 0 40px; height:44px; font-size:16px; }
+    #dish-search::-webkit-search-cancel-button { display:none; }
+    #dish-clear { position:absolute; top:0; right:0; width:44px; height:44px; padding:0; font-size:24px; color:#475467; background:transparent; }
+    #dish-clear[hidden] { display:none; }
+    #grid .muted { grid-column:1/-1; }
     .cats { display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto; flex-shrink: 0; }
     .cats button { padding: 10px 14px; background: #fff; border: 1px solid var(--admin-panel-border, #d6d9de); font-size: 15px; white-space: nowrap; color: inherit; }
     .cats button.active { background: var(--color-primary, #1f8f5f); color: #fff; border-color: var(--color-primary, #1f8f5f); }
@@ -301,6 +308,11 @@
     </div>
     <div class="till-main">
       <div class="menu-col">
+        <div class="dish-find" role="search">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+          <input type="search" id="dish-search" placeholder="Поиск по всему меню" aria-label="Поиск блюд по названию или артикулу" aria-controls="grid" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <button type="button" id="dish-clear" hidden aria-label="Очистить поиск">×</button>
+        </div>
         <div class="cats" id="cats"></div>
         <div class="grid" id="grid"><p class="muted">Загрузка меню…</p></div>
       </div>
@@ -333,6 +345,6 @@
     </div>
   </div>
 
-  <script src="/js/cash-register.js"></script>
+  <script src="/js/cash-register.js?v=dish-search-1"></script>
 </body>
 </html>
