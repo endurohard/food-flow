@@ -150,6 +150,7 @@ export function createPosRouter(
 
   router.get('/checks', ...guard, async (req: Request, res: Response) => {
     if (!tenant(req, res)) return;
+    res.set('Cache-Control','no-store');
     try {
       const list = await checks.list(req.enterpriseId!, req.query.restaurantId as string | undefined);
       return res.json({ checks: list });
@@ -215,11 +216,17 @@ export function createPosRouter(
         restaurantId: Joi.string().uuid().required(),
         date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).optional(),
         search: Joi.string().max(40).allow('').optional(),
+        shift: Joi.alternatives().try(Joi.string().valid('current'),Joi.string().uuid()),
       }).validate(req.query);
       if (q.error) return res.status(400).json({ error: 'Validation error', message: q.error.details[0].message });
       try {
-        const receipts = await refunds.list(req.enterpriseId!, q.value.restaurantId, q.value.date, q.value.search || undefined);
-        return res.json({ receipts });
+        res.set('Cache-Control','no-store');
+        const registerId=(req as any).registerSession.registerId;
+        const shifts=await refunds.shifts(req.enterpriseId!,q.value.restaurantId,registerId);
+        const shift=q.value.shift && shifts.find((row:any)=>row.id===q.value.shift);
+        if(q.value.shift && (!shift || q.value.date)) return res.status(400).json({message:'Выберите доступную смену этой кассы или дату'});
+        const receipts = await refunds.list(req.enterpriseId!, q.value.restaurantId, q.value.date, q.value.search || undefined,registerId,shift);
+        return res.json({ receipts, shifts });
       } catch (err) { return refundErr(res, err, 'List receipts error:'); }
     });
 

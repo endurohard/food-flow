@@ -105,6 +105,11 @@
 
   function lockScreen(msg) {
     closeDishSearch();
+    ++checksRequest;
+    ++receiptRequest;
+    state.checks=[];
+    $('checks-count').textContent='…';
+    $('checks-list').replaceChildren();
     dropCashierAuth();
     state.cart = [];
     setOpenCheck(null);
@@ -333,6 +338,8 @@
   // Запросы к чекам идут с той же сессией кассы, что и продажа
   function posApi(url, options) {
     options = options || {};
+    // Не обрывать отправку небольшого чека при перезагрузке страницы.
+    if (url.indexOf('/api/pos/checks') === 0 && options.body && new Blob([options.body]).size < 60000) options.keepalive = true;
     options.headers = Object.assign({ 'X-Register-Session': state.sessionId || '' }, options.headers || {});
     return api(url, options);
   }
@@ -355,20 +362,37 @@
     }, 0);
   }
 
-  async function loadChecks() {
+  var checksRequest=0;
+  async function loadChecks(quiet) {
+    var request=++checksRequest;
+    var background=quiet===true && $('checks-retry').hidden;
+    $('checks-retry').hidden=true;
+    $('checks-error').textContent='';
+    if(!background)$('checks-list').textContent='Загрузка с сервера…';
     try {
-      var d = await posApi('/api/pos/checks?restaurantId=' + encodeURIComponent(state.restaurant.id));
-      state.checks = d.checks || [];
-    } catch (err) {
-      state.checks = [];
-      $('checks-error').textContent = 'Отложенные чеки не загрузились: ' + err.message;
+      var d=await posApi('/api/pos/checks?restaurantId='+encodeURIComponent(state.restaurant.id),{cache:'no-store'});
+      if(request!==checksRequest)return;
+      if(!Array.isArray(d.checks))throw Error('Сервер не вернул список чеков');
+      var changed=JSON.stringify(d.checks)!==JSON.stringify(state.checks);
+      state.checks=d.checks;
+      $('checks-count').textContent=String(state.checks.length);
+      if((!background || changed) && $('checks-panel').style.display!=='none')renderChecks();
+    } catch(err) {
+      if(request!==checksRequest)return;
+      $('checks-count').textContent='!';
+      $('checks-list').replaceChildren();
+      $('checks-error').textContent='Отложенные чеки не загрузились: '+err.message;
+      $('checks-retry').hidden=false;
+    } finally {
+      if(request===checksRequest && $('checks-panel').style.display!=='none' && $('checks-retry').hidden){
+        setTimeout(function(){
+          if(request===checksRequest && $('checks-panel').style.display!=='none' && state.sessionId)loadChecks(true);
+        },background?8000:1600);
+      }
     }
-    $('checks-count').textContent = String(state.checks.length);
-    if ($('checks-panel').style.display !== 'none') renderChecks();
   }
-
+  $('checks-retry').onclick=loadChecks;
   function renderChecks() {
-    $('checks-error').textContent = '';
     if (!state.checks.length) {
       $('checks-list').innerHTML = '<p class="muted">Отложенных чеков нет.</p>';
       return;
@@ -426,7 +450,6 @@
   $('btn-checks').addEventListener('click', function () {
     $('receipts-panel').style.display = 'none';
     $('checks-panel').style.display = '';
-    renderChecks();
     loadChecks();
   });
   $('btn-checks-close').addEventListener('click', function () { $('checks-panel').style.display = 'none'; });
@@ -437,6 +460,10 @@
     state.busy = true;
     btn.disabled = true;
     $('till-error').textContent = '';
+    var session=state.sessionId;
+    var original=state.openCheckId;
+    $('till-ok').textContent='Сохранение на сервере…';
+    $('till-screen').inert=true;
     // Отложенный чек на стол подписываем номером стола, если подпись не ввели
     var label = $('check-label').value.trim() || (state.table ? 'Стол ' + state.table.table_number : '');
     var body = {
@@ -451,6 +478,13 @@
         body.restaurantId = state.restaurant.id;
         d = await posApi('/api/pos/checks', { method: 'POST', body: JSON.stringify(body) });
       }
+      if(session!==state.sessionId)return;
+      var saved=d.check;
+      if(!saved || !saved.id || saved.status!=='open' || saved.restaurant_id!==state.restaurant.id ||
+         (original && saved.id!==original) || !Array.isArray(saved.items) || saved.items.length!==body.items.length ||
+         !body.items.every(function(item,k){return saved.items[k].menuItemId===item.menuItemId && saved.items[k].quantity===item.quantity;})) {
+        throw Error('Нет подтверждения сервера. Проверьте раздел «Отложенные» перед повтором.');
+      }
       state.cart = [];
       setOpenCheck(null);
       // Чек отложен — следующий гость начинает с чистого выбора стола и клиента
@@ -459,12 +493,14 @@
       pendingSaleId = null;
       renderGrid();
       renderCart();
-      $('till-ok').innerHTML = '<div class="ok-msg">🧾 Чек «' + esc(d.check.label) + '» отложен</div>';
+      $('till-ok').innerHTML = '<div class="ok-msg">🧾 Чек «' + esc(d.check.label) + '» отложен на сервере</div>';
       await loadChecks();
     } catch (err) {
       if (err.status === 403 && /PIN|сесси/i.test(err.message)) lockScreen(err.message);
-      else $('till-error').textContent = '❌ Не отложен: ' + err.message;
+      else $('till-error').textContent = 'Сохранение не подтверждено: ' + err.message + '. Проверьте «Отложенные».';
+      $('till-ok').textContent='';
     } finally {
+      $('till-screen').inert=false;
       state.busy = false;
       btn.disabled = false;
     }
@@ -854,22 +890,38 @@
   function hhmm(t) { return new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
   function shortNo(n) { return String(n || '').replace(/^POS-\d{8}-/, '№ '); }
 
+  var receiptRequest=0;
   async function loadReceipts() {
-    $('rc-error').textContent = '';
-    var q = '?restaurantId=' + encodeURIComponent(state.restaurant.id);
-    if ($('rc-date').value) q += '&date=' + $('rc-date').value;
-    var s = $('rc-search').value.trim();
-    if (s) q += '&search=' + encodeURIComponent(s);
+    var request=++receiptRequest;
+    var shift=$('rc-shift').value, date=$('rc-date').value;
+    $('rc-error').textContent='';
+    $('rc-list').textContent='Загрузка…';
+    var q='?restaurantId='+encodeURIComponent(state.restaurant.id);
+    if(date)q+='&date='+date;
+    else q+='&shift='+encodeURIComponent(shift||'current');
+    var s=$('rc-search').value.trim();
+    if(s)q+='&search='+encodeURIComponent(s);
     try {
-      rc.list = (await posApi('/api/pos/receipts' + q)).receipts || [];
-    } catch (err) {
-      if (err.status === 403 && /PIN|сесси/i.test(err.message)) return lockScreen(err.message);
-      rc.list = [];
-      $('rc-error').textContent = 'Чеки не загрузились: ' + err.message;
+      var result=await posApi('/api/pos/receipts'+q,{cache:'no-store'});
+      if(request!==receiptRequest)return;
+      if(!Array.isArray(result.receipts)||!Array.isArray(result.shifts))throw Error('Некорректный ответ сервера');
+      rc.list=result.receipts;
+      var select=$('rc-shift');
+      select.replaceChildren();
+      var stamp=function(t){return new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});};
+      result.shifts.forEach(function(row){
+        select.add(new Option(row.id==='current'?'Текущая с '+stamp(row.started):stamp(row.started)+' — '+stamp(row.ended),row.id));
+      });
+      if(date)select.add(new Option('По дате',''));
+      select.value=date?'':shift||'current';
+      $('rc-title').textContent=date?'Чеки за '+date.split('-').reverse().join('.'):(shift==='current'?'Чеки текущей смены':'Чеки закрытой смены');
+    } catch(err){
+      if(request!==receiptRequest)return;
+      if(err.status===403 && /PIN|сесси/i.test(err.message))return lockScreen(err.message);
+      $('rc-list').replaceChildren();
+      $('rc-error').textContent='Чеки не загрузились: '+err.message;
+      return;
     }
-    var today = new Date().toISOString().slice(0, 10);
-    $('rc-title').textContent = (!$('rc-date').value || $('rc-date').value === today) ? 'Чеки за сегодня'
-      : 'Чеки за ' + new Date($('rc-date').value).toLocaleDateString('ru-RU');
     renderReceipts();
     if (rc.current) {
       var fresh = rc.list.filter(function (r) { return r.id === rc.current.id; })[0];
@@ -923,7 +975,7 @@
       var q = rc.sel[i.id] || 0;
       return '<div class="rc-line"><span class="n">' + esc(i.name) + ' × ' + i.quantity +
         '<small>' + money(i.subtotal) + (i.refundedQuantity ? ' · возвращено ' + i.refundedQuantity + ' шт.' : '') + '</small></span>' +
-        (left > 0 && !cancelled && !rc.pending
+        (left > 0 && !cancelled && !rc.pending && !r.read_only
           ? '<span class="stp"><button data-id="' + esc(i.id) + '" data-d="-1">−</button><span>' + q + '</span>' +
             '<button data-id="' + esc(i.id) + '" data-d="1">+</button></span>'
           : '<span class="muted" style="margin:0">' + (left > 0 ? '' : 'возвращено') + '</span>') + '</div>';
@@ -942,7 +994,8 @@
       (Number(r.discount_amount) > 0 ? '<div class="muted" style="margin:6px 0 0">Скидка ' + money(r.discount_amount) + '</div>' : '') +
       '<div style="margin-top:10px">' + lines + '</div>' +
       (hist ? '<div class="rc-hist"><b>История</b>' + hist + '</div>' : '');
-    if (!cancelled && !rc.pending) {
+    if(r.read_only)html+='<p class="muted">Продажа из другого режима кассы. Только просмотр.</p>';
+    if (!cancelled && !rc.pending && !r.read_only) {
       html += '<label class="label" for="rc-reason">Причина (необязательно)</label>' +
         '<input id="rc-reason" type="text" maxlength="200" placeholder="Например: гость передумал" value="' + esc(rc.reason) + '">' +
         '<div class="rc-actions">' +
@@ -1038,6 +1091,10 @@
   $('btn-receipts').addEventListener('click', function () {
     $('checks-panel').style.display = 'none';
     $('receipts-panel').style.display = '';
+    $('rc-shift').replaceChildren(new Option('Текущая смена','current'));
+    $('rc-date').value='';
+    $('rc-search').value='';
+    $('rc-title').textContent='Чеки смены';
     $('rc-list-view').style.display = '';
     $('rc-detail-view').style.display = 'none';
     rc.current = null;
@@ -1046,13 +1103,17 @@
     $('rc-list').innerHTML = '<p class="muted">Загрузка…</p>';
     loadReceipts();
   });
-  $('btn-receipts-close').addEventListener('click', function () { rc.pending = null; $('receipts-panel').style.display = 'none'; });
+  $('btn-receipts-close').addEventListener('click', function () { ++receiptRequest; clearTimeout(rcSearchTimer); rc.pending = null; $('receipts-panel').style.display = 'none'; });
   $('btn-rc-back').addEventListener('click', function () {
     rc.current = null; rc.pending = null; $('rc-ok').innerHTML = '';
     $('rc-detail-view').style.display = 'none'; $('rc-list-view').style.display = ''; renderReceipts();
   });
   $('btn-rc-refresh').addEventListener('click', loadReceipts);
-  $('rc-date').addEventListener('change', loadReceipts);
+  $('rc-date').addEventListener('change',function(){
+    if(!this.value)$('rc-shift').value='current';
+    loadReceipts();
+  });
+  $('rc-shift').addEventListener('change',function(){ $('rc-date').value='';loadReceipts(); });
   var rcSearchTimer = null;
   $('rc-search').addEventListener('input', function () { clearTimeout(rcSearchTimer); rcSearchTimer = setTimeout(loadReceipts, 400); });
   document.addEventListener('keydown', function (e) {

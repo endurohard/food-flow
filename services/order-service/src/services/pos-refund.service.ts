@@ -53,9 +53,34 @@ export class PosRefundService {
     return a as Approval;
   }
 
-  async list(enterpriseId: string, restaurantId: string, date?: string, search?: string): Promise<any[]> {
+  async shifts(enterpriseId:string,restaurantId:string,registerId:string) {
+    const result=await this.pool.query(`
+      SELECT 'current' AS id,r.opened_at::text AS started,NULL::text AS ended
+        FROM cash_registers r WHERE r.enterprise_id=$1 AND r.restaurant_id=$2 AND r.id=$3 AND r.status='open' AND r.opened_at IS NOT NULL
+      UNION ALL
+      SELECT d.id::text,d.opened_at::text,d.closed_at::text
+        FROM cash_daily_reports d JOIN cash_registers r ON r.id=d.register_id AND r.enterprise_id=d.enterprise_id
+       WHERE d.enterprise_id=$1 AND r.restaurant_id=$2 AND d.register_id=$3 AND d.closed_at IS NOT NULL AND d.opened_at IS NOT NULL
+      ORDER BY ended DESC NULLS FIRST`,[enterpriseId,restaurantId,registerId]);
+    return result.rows;
+  }
+
+  async list(enterpriseId: string, restaurantId: string, date?: string, search?: string,
+             registerId?:string, shift?:{started:string;ended:string|null}): Promise<any[]> {
     const r = await this.pool.query(
-      `SELECT o.id, o.order_number, o.created_at, o.subtotal, o.discount_amount, o.total, o.refunded_amount,
+      `WITH sales AS (
+         SELECT ps.order_id,ps.register_id,ps.cashier_id,ps.created_at AS sold_at,false AS read_only
+         FROM pos_sales ps WHERE ps.enterprise_id=$1 AND ps.restaurant_id=$2 AND ps.status='completed'
+           AND ($5::uuid IS NULL OR ps.register_id=$5)
+         UNION ALL
+         (SELECT DISTINCT ON (co.order_id) co.order_id,co.register_id,co.performed_by,co.created_at,true
+         FROM cash_operations co JOIN orders v ON v.id=co.order_id AND v.enterprise_id=$1 AND v.restaurant_id=$2
+         WHERE co.enterprise_id=$1 AND co.operation_type='sale' AND ($5::uuid IS NULL OR co.register_id=$5)
+           AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id=co.order_id AND p.enterprise_id=$1 AND p.status IN ('completed','refunded'))
+           AND NOT EXISTS (SELECT 1 FROM pos_sales ps WHERE ps.enterprise_id=$1 AND ps.order_id=co.order_id)
+         ORDER BY co.order_id,co.created_at,co.id)
+       )
+       SELECT o.id, o.order_number, ps.sold_at AS created_at, ps.read_only, o.subtotal, o.discount_amount, o.total, o.refunded_amount,
               o.payment_method, o.payment_status, o.status,
               trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) AS cashier,
               cr.name AS register_name,
@@ -68,16 +93,18 @@ export class PosRefundService {
                        'approvedBy', trim(coalesce(au.first_name, '') || ' ' || coalesce(au.last_name, '')))
                        ORDER BY pr.created_at)
                  FROM pos_refunds pr LEFT JOIN users au ON au.id = pr.approved_by WHERE pr.order_id = o.id) AS history
-         FROM pos_sales ps
-         JOIN orders o ON o.id = ps.order_id
-         LEFT JOIN users u ON u.id = ps.cashier_id
-         LEFT JOIN cash_registers cr ON cr.id = ps.register_id
-        WHERE ps.enterprise_id = $1 AND ps.restaurant_id = $2 AND ps.status = 'completed'
-          AND (o.created_at AT TIME ZONE 'Europe/Moscow')::date = COALESCE($3::date, (NOW() AT TIME ZONE 'Europe/Moscow')::date)
+         FROM sales ps
+         JOIN orders o ON o.id=ps.order_id AND o.enterprise_id=$1 AND o.restaurant_id=$2
+         JOIN enterprises e ON e.id=o.enterprise_id
+         LEFT JOIN users u ON u.id=ps.cashier_id
+         LEFT JOIN cash_registers cr ON cr.id=ps.register_id AND cr.enterprise_id=$1 AND cr.restaurant_id=$2
+        WHERE (ps.register_id IS NULL OR cr.id IS NOT NULL)
+          AND CASE WHEN $6::timestamptz IS NOT NULL THEN ps.sold_at >= $6 AND ($7::timestamptz IS NULL OR ps.sold_at <= $7)
+              ELSE (ps.sold_at AT TIME ZONE coalesce(e.timezone,'Europe/Moscow'))::date =
+                COALESCE($3::date,(now() AT TIME ZONE coalesce(e.timezone,'Europe/Moscow'))::date) END
           AND ($4::text IS NULL OR o.order_number ILIKE '%' || $4 || '%')
-        ORDER BY o.created_at DESC
-        LIMIT 300`,
-      [enterpriseId, restaurantId, date || null, search || null]
+        ORDER BY ps.sold_at DESC, o.id`,
+      [enterpriseId, restaurantId, date || null, search || null,registerId || null,shift?.started || null,shift?.ended || null]
     );
     return r.rows;
   }

@@ -273,7 +273,7 @@
   <div id="till-screen" class="screen">
     <div class="till-header">
       <div class="title"><span id="till-register">Касса</span><small id="till-sub"></small></div>
-      <button class="btn-secondary" id="btn-checks">🧾 Отложенные <span id="checks-count" class="badge open">0</span></button>
+      <button class="btn-secondary" id="btn-checks">🧾 Отложенные <span id="checks-count" class="badge open">…</span></button>
       <button class="btn-secondary" id="btn-receipts">📜 Чеки смены</button>
       <button class="btn-secondary" id="btn-lock">🔒 Заблокировать / сменить кассира</button>
       <button class="btn-danger" id="btn-close-shift">Закрыть смену</button>
@@ -284,17 +284,19 @@
         <h2 style="margin:0">Отложенные чеки</h2>
         <button class="btn-secondary" id="btn-checks-close">Закрыть</button>
       </div>
+      <button type="button" class="btn-secondary" id="checks-retry" hidden>Повторить загрузку</button>
       <div id="checks-list" class="checks-list"></div>
       <p class="error" id="checks-error"></p>
     </div>
     <!-- Пробитые чеки: просмотр, возврат, смена оплаты (PIN администратора) -->
     <div id="receipts-panel" class="checks-panel" style="display:none">
       <div class="checks-head">
-        <h2 style="margin:0" id="rc-title">Чеки за сегодня</h2>
+        <h2 style="margin:0" id="rc-title">Чеки смены</h2>
         <button class="btn-secondary" id="btn-receipts-close">Закрыть</button>
       </div>
       <div id="rc-list-view">
         <div class="rc-tools">
+          <select class="btn-secondary" id="rc-shift" aria-label="Смена" style="max-width:100%"><option value="current">Текущая смена</option></select>
           <input id="rc-search" type="text" inputmode="search" placeholder="Номер чека, например 9E0C4F">
           <input id="rc-date" type="date" style="flex:0 0 auto">
           <button class="btn-secondary" id="btn-rc-refresh">Обновить</button>
@@ -378,6 +380,6 @@
       <footer><span id="dish-summary" aria-live="polite"></span><button id="dish-done" class="btn-primary">Готово</button></footer>
     </section>
   </div>
-  <script src="/js/cash-register.js?v=dish-modal-2"></script>
+  <script src="/js/cash-register.js?v=checks-3"></script>
 </body>
 </html>
